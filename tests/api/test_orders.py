@@ -1,0 +1,64 @@
+"""
+API tests for POST /orders, GET /orders/{id}, PATCH /orders/{id}/status.
+
+Three distinct test dimensions:
+  1. Happy path — response shape on creation
+  2. Business logic — invalid state transition returns 409
+  3. Resource error — nonexistent order returns 404
+"""
+
+from fastapi.testclient import TestClient
+
+
+# ── Test 1: Happy path ──────────────────────────────────────────────────────
+
+def test_create_order_returns_correct_shape(client: TestClient) -> None:
+    """
+    POST /orders with a valid title should return 201 with all expected fields.
+    created_at and updated_at must be equal on creation.
+    """
+    res = client.post("/orders", json={"title": "Restock warehouse A"})
+
+    assert res.status_code == 201
+    body = res.json()
+
+    assert body["title"] == "Restock warehouse A"
+    assert body["status"] == "created"
+    assert "id" in body
+    assert "created_at" in body
+    assert "updated_at" in body
+    assert body["created_at"] == body["updated_at"]
+
+
+# ── Test 2: Business logic ──────────────────────────────────────────────────
+
+def test_illegal_state_transition_returns_409(client: TestClient) -> None:
+    """
+    Jumping directly from 'created' to 'completed' violates the state machine.
+    The API must return 409 (not 422 — the status value itself is valid).
+    The error message should identify the rejected transition.
+    """
+    order_id = client.post("/orders", json={"title": "Rush order"}).json()["id"]
+
+    res = client.patch(f"/orders/{order_id}/status", json={"status": "completed"})
+
+    assert res.status_code == 409
+    assert "created" in res.json()["detail"]
+    assert "completed" in res.json()["detail"]
+
+
+# ── Test 3: Resource error ──────────────────────────────────────────────────
+
+FAKE_ID = "00000000-0000-0000-0000-000000000000"
+
+
+def test_get_nonexistent_order_returns_404(client: TestClient) -> None:
+    """GET on an ID that does not exist must return 404."""
+    res = client.get(f"/orders/{FAKE_ID}")
+    assert res.status_code == 404
+
+
+def test_patch_nonexistent_order_returns_404(client: TestClient) -> None:
+    """PATCH status on an ID that does not exist must return 404."""
+    res = client.patch(f"/orders/{FAKE_ID}/status", json={"status": "processing"})
+    assert res.status_code == 404
