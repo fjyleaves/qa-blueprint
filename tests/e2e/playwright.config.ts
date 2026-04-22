@@ -8,8 +8,16 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: 'html',
 
+  // Auto-start the FastAPI SUT before running tests.
+  // Runs from the repo root so src.app resolves correctly.
+  webServer: {
+    command: 'python3 -m uvicorn src.app:app --port 8000',
+    url: 'http://localhost:8000/docs',
+    reuseExistingServer: !process.env.CI,
+    cwd: '../../',
+  },
+
   use: {
-    // FastAPI SUT base URL
     baseURL: 'http://localhost:8000',
     trace: 'on-first-retry',
     headless: true,
