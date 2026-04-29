@@ -8,6 +8,7 @@ Test dimensions:
   3. Delete all orders — resets store, subsequent reads return empty
   4. Business logic — invalid state transition returns 409
   5. Resource error — nonexistent order returns 404
+  6. Input validation — title boundary values (255 / 256 chars)
 """
 
 from fastapi.testclient import TestClient
@@ -114,3 +115,29 @@ def test_patch_nonexistent_order_returns_404(client: TestClient) -> None:
     """PATCH status on an ID that does not exist must return 404."""
     res = client.patch(f"/orders/{FAKE_ID}/status", json={"status": "processing"})
     assert res.status_code == 404
+
+
+# ── Test 6: Input validation ─────────────────────────────────────────────────
+
+def test_title_at_max_length_is_accepted(client: TestClient) -> None:
+    """POST /orders with a 255-character title must return 201 (boundary: valid)."""
+    res = client.post("/orders", json={"title": "A" * 255})
+    assert res.status_code == 201
+
+
+def test_title_over_max_length_is_rejected(client: TestClient) -> None:
+    """POST /orders with a 256-character title must return 422 (boundary: invalid)."""
+    res = client.post("/orders", json={"title": "A" * 256})
+    assert res.status_code == 422
+
+
+def test_empty_title_is_rejected(client: TestClient) -> None:
+    """POST /orders with an empty title must return 422."""
+    res = client.post("/orders", json={"title": ""})
+    assert res.status_code == 422
+
+
+def test_whitespace_only_title_is_rejected(client: TestClient) -> None:
+    """POST /orders with a whitespace-only title must return 422."""
+    res = client.post("/orders", json={"title": "   "})
+    assert res.status_code == 422
