@@ -1,11 +1,13 @@
 """
-API tests for POST /orders, GET /orders, GET /orders/{id}, PATCH /orders/{id}/status.
+API tests for POST /orders, GET /orders, GET /orders/{id},
+PATCH /orders/{id}/status, DELETE /orders.
 
 Test dimensions:
   1. Happy path — response shape on creation
   2. List orders — empty store, multiple orders, insertion order preserved
-  3. Business logic — invalid state transition returns 409
-  4. Resource error — nonexistent order returns 404
+  3. Delete all orders — resets store, subsequent reads return empty
+  4. Business logic — invalid state transition returns 409
+  5. Resource error — nonexistent order returns 404
 """
 
 from fastapi.testclient import TestClient
@@ -52,7 +54,35 @@ def test_list_orders_returns_all(client: TestClient) -> None:
     assert returned_titles == titles
 
 
-# ── Test 3: Business logic ──────────────────────────────────────────────────
+# ── Test 3: Delete all orders ───────────────────────────────────────────────
+
+def test_delete_orders_returns_204(client: TestClient) -> None:
+    """DELETE /orders must return 204 with no body."""
+    res = client.delete("/orders")
+    assert res.status_code == 204
+    assert res.content == b""
+
+
+def test_delete_orders_clears_store(client: TestClient) -> None:
+    """After DELETE /orders, GET /orders must return an empty list."""
+    client.post("/orders", json={"title": "To be deleted"})
+    assert len(client.get("/orders").json()) == 1
+
+    client.delete("/orders")
+
+    assert client.get("/orders").json() == []
+
+
+def test_delete_orders_invalidates_existing_ids(client: TestClient) -> None:
+    """After DELETE /orders, previously valid order IDs must return 404."""
+    order_id = client.post("/orders", json={"title": "To be deleted"}).json()["id"]
+
+    client.delete("/orders")
+
+    assert client.get(f"/orders/{order_id}").status_code == 404
+
+
+# ── Test 4: Business logic ──────────────────────────────────────────────────
 
 def test_illegal_state_transition_returns_409(client: TestClient) -> None:
     """
@@ -69,7 +99,7 @@ def test_illegal_state_transition_returns_409(client: TestClient) -> None:
     assert "completed" in res.json()["detail"]
 
 
-# ── Test 3: Resource error ──────────────────────────────────────────────────
+# ── Test 5: Resource error ──────────────────────────────────────────────────
 
 FAKE_ID = "00000000-0000-0000-0000-000000000000"
 
