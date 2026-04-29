@@ -1,10 +1,11 @@
 """
-API tests for POST /orders, GET /orders/{id}, PATCH /orders/{id}/status.
+API tests for POST /orders, GET /orders, GET /orders/{id}, PATCH /orders/{id}/status.
 
-Three distinct test dimensions:
+Test dimensions:
   1. Happy path — response shape on creation
-  2. Business logic — invalid state transition returns 409
-  3. Resource error — nonexistent order returns 404
+  2. List orders — empty store, multiple orders, insertion order preserved
+  3. Business logic — invalid state transition returns 409
+  4. Resource error — nonexistent order returns 404
 """
 
 from fastapi.testclient import TestClient
@@ -30,7 +31,28 @@ def test_create_order_returns_correct_shape(client: TestClient) -> None:
     assert body["created_at"] == body["updated_at"]
 
 
-# ── Test 2: Business logic ──────────────────────────────────────────────────
+# ── Test 2: List orders ─────────────────────────────────────────────────────
+
+def test_list_orders_empty(client: TestClient) -> None:
+    """GET /orders on an empty store must return an empty list, not 404 or 500."""
+    res = client.get("/orders")
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+def test_list_orders_returns_all(client: TestClient) -> None:
+    """GET /orders must return all created orders in insertion order."""
+    titles = ["Order Alpha", "Order Beta", "Order Gamma"]
+    for title in titles:
+        client.post("/orders", json={"title": title})
+
+    res = client.get("/orders")
+    assert res.status_code == 200
+    returned_titles = [o["title"] for o in res.json()]
+    assert returned_titles == titles
+
+
+# ── Test 3: Business logic ──────────────────────────────────────────────────
 
 def test_illegal_state_transition_returns_409(client: TestClient) -> None:
     """
