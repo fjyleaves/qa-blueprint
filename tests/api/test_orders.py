@@ -9,8 +9,10 @@ Test dimensions:
   4. Business logic — invalid state transition returns 409
   5. Resource error — nonexistent order returns 404
   6. Input validation — title boundary values (255 / 256 chars)
+  7. Parametrized — full state transition matrix (valid and illegal paths)
 """
 
+import pytest
 from fastapi.testclient import TestClient
 
 
@@ -141,3 +143,71 @@ def test_whitespace_only_title_is_rejected(client: TestClient) -> None:
     """POST /orders with a whitespace-only title must return 422."""
     res = client.post("/orders", json={"title": "   "})
     assert res.status_code == 422
+
+
+# ── Test 7: Parametrized state transition matrix ─────────────────────────────
+#
+# State machine (from models.py):
+#
+#               ┌──► completed
+#   created ──► processing ──► failed
+#      │              │
+#      └──────────────┴──► cancelled
+#
+# Each test case is a sequence of status values to PATCH in order.
+# Valid paths end with 200; illegal jumps end with 409.
+#
+# Why parametrize here instead of writing separate tests?
+# The transition matrix has 5×5 = 25 combinations. Parametrize lets us
+# cover every case with a single test function and clear per-case IDs,
+# while keeping setup/teardown logic in one place.
+
+
+@pytest.mark.parametrize("path", [
+    ["processing"],
+    ["cancelled"],
+    ["processing", "completed"],
+    ["processing", "failed"],
+    ["processing", "cancelled"],
+], ids=[
+    "created→processing",
+    "created→cancelled",
+    "processing→completed",
+    "processing→failed",
+    "processing→cancelled",
+])
+def test_valid_transition(client: TestClient, path: list[str]) -> None:
+    """Every step in the path must return 200."""
+    order_id = client.post("/orders", json={"title": "Transition test"}).json()["id"]
+    for status in path:
+        res = client.patch(f"/orders/{order_id}/status", json={"status": status})
+        assert res.status_code == 200, f"Unexpected status for transition to {status!r}"
+
+
+@pytest.mark.parametrize("setup, attempted", [
+    ([], "completed"),
+    ([], "failed"),
+    (["processing"], "created"),
+    (["processing", "completed"], "cancelled"),
+    (["processing", "failed"], "completed"),
+    (["cancelled"], "processing"),
+], ids=[
+    "created→completed",
+    "created→failed",
+    "processing→created",
+    "completed→cancelled",
+    "failed→completed",
+    "cancelled→processing",
+])
+def test_illegal_transition_returns_409(
+    client: TestClient, setup: list[str], attempted: str
+) -> None:
+    """
+    After applying the setup transitions, the attempted transition must return 409.
+    The order status value is valid (not 422); the transition itself is what's illegal.
+    """
+    order_id = client.post("/orders", json={"title": "Transition test"}).json()["id"]
+    for status in setup:
+        client.patch(f"/orders/{order_id}/status", json={"status": status})
+    res = client.patch(f"/orders/{order_id}/status", json={"status": attempted})
+    assert res.status_code == 409
